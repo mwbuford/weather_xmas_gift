@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Family Weather</title>
+<meta name="description" content="Weather and local news where your family lives.">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Family">
+<meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161d" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#f3f5f7;--panel:#fff;--ink:#16222e;--soft:#526170;--line:#dbe1e7;--accent:#0b5cad;--accent-ink:#fff;--bad:#b3261e;--warn-bg:#fff0d6;--warn-ink:#5c3700;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#11161d;--panel:#1b232d;--ink:#edf2f6;--soft:#a5b2bf;--line:#303b47;--accent:#8cc4ff;--accent-ink:#08213a;--bad:#ffb4ab;--warn-bg:#47330f;--warn-ink:#ffe2ad}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+h1,h2,h3,p{margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 0 14px}
+.top h1{font-size:30px;font-weight:750;letter-spacing:-.02em}
+.round{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none}
+.plus{background:var(--accent);color:var(--accent-ink)}
+svg{display:block}
+/* skies */
+.sky{background:linear-gradient(160deg,var(--a),var(--b));color:var(--i)}
+.s-day{--a:#9bd0f5;--b:#d8edfb;--i:#0c2a44}
+.s-night{--a:#0f1b3b;--b:#2c3a68;--i:#f1f4ff}
+.s-cloud{--a:#b6c2cd;--b:#dfe5ea;--i:#1b2935}
+.s-cloudn{--a:#262f3b;--b:#434f5e;--i:#f2f5f8}
+.s-rain{--a:#3c5265;--b:#56707f;--i:#fff}
+.s-snow{--a:#d3e0ee;--b:#f4f8fc;--i:#1c3044}
+.s-storm{--a:#2b2a43;--b:#4b4766;--i:#fff}
+.s-dusk{--a:#f0ab85;--b:#f8dcc0;--i:#3d1d12}
+.s-none{--a:#cfd8e0;--b:#e3e9ee;--i:#22303c}
+/* home */
+#list{list-style:none;margin:0;padding:0 0 120px;display:grid;gap:10px}
+.person{width:100%;min-height:96px;text-align:left;border-radius:20px;padding:14px 18px;display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center}
+.person b{display:block;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.person span{font-size:15px}
+.person .t{font-size:36px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.empty{padding:40px 0;max-width:34ch}
+.empty h2{font-size:24px;line-height:1.2;margin-bottom:8px}
+.empty p{color:var(--soft);margin-bottom:20px}
+.btn{background:var(--accent);color:var(--accent-ink);font-weight:650;padding:12px 20px;border-radius:14px;min-height:48px}
+.btn.quiet{background:none;color:var(--accent);padding:12px 8px}
+.ask{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+.ask form{display:flex;gap:8px}
+input{width:100%;min-width:0;height:48px;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:0 14px;font-size:17px}
+input::placeholder{color:var(--soft);opacity:1}
+#askmsg{padding:0 0 8px;font-size:15px}
+#askmsg button{color:var(--accent);font-weight:650;padding:8px 14px 8px 0}
+.mic{width:48px;height:48px;color:var(--accent);background:var(--panel);border:1px solid var(--line)}
+.mic.on{background:var(--bad);color:var(--bg)}
+/* report */
+.hero{padding:calc(10px + env(safe-area-inset-top)) 0 24px;border-radius:0 0 28px 28px}
+.bar{display:flex;justify-content:space-between;align-items:center;margin:0 -8px 8px}
+.bar button{min-height:44px;padding:0 10px;font-weight:650;display:flex;align-items:center;gap:6px}
+.hero h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
+.now{display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px}
+.now .t{font-size:88px;line-height:.95;font-weight:600;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.sum{font-size:18px;max-width:46ch}
+section{padding:24px 0;border-bottom:1px solid var(--line)}
+section:last-of-type{border:0}
+section h2{font-size:20px;margin-bottom:12px}
+.alert{background:var(--warn-bg);color:var(--warn-ink);border-radius:16px;padding:14px 16px;margin-top:14px}
+.alert summary{font-weight:700;cursor:pointer}
+.alert p{white-space:pre-line;margin-top:10px;font-size:15px;overflow-wrap:anywhere}
+.hours{display:flex;gap:4px;overflow-x:auto;margin:0 -16px;padding:0 12px 4px}
+.hours div{flex:0 0 62px;display:grid;justify-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.hours small,.soft{color:var(--soft);font-size:14px}
+.day{display:grid;grid-template-columns:52px 28px 44px 36px 1fr 36px;gap:8px;align-items:center;height:44px;font-variant-numeric:tabular-nums}
+.day .r{text-align:right}
+.track{height:6px;border-radius:3px;background:var(--line);position:relative}
+.track i{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#4f9fe0,#f0a04b)}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0}
+dt{color:var(--soft);font-size:14px}
+dd{margin:0;font-size:19px;font-weight:650}
+.news{list-style:none;margin:0;padding:0}
+.news a{display:block;padding:12px 0;color:inherit;text-decoration:none;border-top:1px solid var(--line)}
+.news li:first-child a{border:0;padding-top:0}
+.news b{display:block;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.link{color:var(--accent);font-weight:650;display:inline-block;padding:12px 0}
+footer{font-size:13px;color:var(--soft);padding:8px 0 calc(28px + env(safe-area-inset-bottom))}
+footer a{color:inherit}
+/* people sheet */
+dialog{border:0;padding:0;width:100%;max-width:640px;height:100dvh;max-height:none;margin:0 auto;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+label{display:block;font-weight:650;margin:14px 0 6px}
+label em{font-weight:400;font-style:normal;color:var(--soft)}
+#places{margin-top:6px}
+#places button{display:block;width:100%;text-align:left;padding:12px 14px;min-height:48px;background:var(--panel);border-bottom:1px solid var(--line)}
+#places button:first-child{border-radius:14px 14px 0 0}#places button:last-child{border-radius:0 0 14px 14px;border:0}#places button:only-child{border-radius:14px}
+#pmsg{color:var(--soft);font-size:15px;margin-top:8px}
+.acts{margin-top:18px;display:flex;gap:8px}
+#manage{list-style:none;padding:0;margin:0}
+#manage li{display:flex;align-items:center;gap:4px;padding:8px 0;border-top:1px solid var(--line)}
+#manage div{flex:1;min-width:0;overflow-wrap:anywhere}
+#manage button{min-height:44px;padding:0 10px;font-weight:650;color:var(--accent)}
+#manage .del{color:var(--bad)}
+.units{display:flex;gap:8px}
+.units button{flex:1;height:48px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.units [aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:650}
+</style>
+</head>
+<body>
+<main id="home">
+  <div class="wrap">
+    <header class="top"><h1>Family</h1>
+      <button class="round plus" id="add" aria-label="Add or delete people"><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></header>
+    <div class="empty" id="empty" hidden>
+      <h2>Who do you want to check on?</h2>
+      <p id="hint"></p>
+      <button class="btn" id="add2">Add someone</button>
+    </div>
+    <ul id="list"></ul>
+  </div>
+  <div class="ask" id="ask"><div class="wrap">
+    <div id="askmsg" role="status" hidden></div>
+    <form><input id="q" enterkeyhint="go" autocomplete="off" aria-label="Ask about someone's weather" placeholder="What’s it like where Mom is?">
+      <button type="button" class="round mic" id="mic" aria-label="Ask by voice"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button></form>
+  </div></div>
+</main>
+<main id="report" hidden></main>
+
+<dialog id="people" aria-labelledby="ptitle"><div class="wrap">
+  <header class="top"><h1 id="ptitle">People</h1><button class="btn quiet" id="done">Done</button></header>
+  <form id="pform" autocomplete="off">
+    <h2 id="ftitle" style="font-size:20px">Add someone</h2>
+    <label for="pname">Name</label><input id="pname" maxlength="40" placeholder="Mom">
+    <label for="palso">Also called <em>(optional, for asking)</em></label><input id="palso" maxlength="80" placeholder="Grandma, Susan">
+    <label for="pplace">Where they live</label><input id="pplace" placeholder="City or ZIP code" enterkeyhint="search">
+    <div id="places"></div><p id="pmsg" role="status"></p>
+    <div class="acts"><button class="btn" id="save">Add</button><button type="button" class="btn quiet" id="cancel" hidden>Cancel</button></div>
+  </form>
+  <section id="msec"><h2>Your people</h2><ul id="manage"></ul></section>
+  <section><h2>Units</h2><div class="units"><button data-u="f">°F, mph</button><button data-u="c">°C, km/h</button></div></section>
+  <footer>This list is saved only on this phone. Weather and news services receive the location, never the names.</footer>
+</div></dialog>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('fw.'+k))??d}catch{return d}},
+  set(k,v){try{localStorage.setItem('fw.'+k,JSON.stringify(v));return true}catch{return false}}};
+let people=store.get('people',[]),units=store.get('units','f'),wx=store.get('wx',{}),news=store.get('news',{});
+let current=null,editing=null,picked=null;
+const placeName=p=>[p.name,p.cc==='US'?p.admin1:p.country].filter(Boolean).join(', ');
+async function getJSON(url,ms=12000){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(t)}
+}
+/* ---------- weather ---------- */
+const COND={0:['Clear','sun'],1:['Mostly clear','part'],2:['Partly cloudy','part'],3:['Cloudy','cloud'],45:['Foggy','fog'],48:['Freezing fog','fog'],
+51:['Light drizzle','rain'],53:['Drizzle','rain'],55:['Heavy drizzle','rain'],56:['Freezing drizzle','rain'],57:['Freezing drizzle','rain'],
+61:['Light rain','rain'],63:['Rain','rain'],65:['Heavy rain','rain'],66:['Freezing rain','rain'],67:['Heavy freezing rain','rain'],
+71:['Light snow','snow'],73:['Snow','snow'],75:['Heavy snow','snow'],77:['Snow grains','snow'],80:['Light showers','rain'],81:['Showers','rain'],82:['Heavy showers','rain'],
+85:['Snow showers','snow'],86:['Heavy snow showers','snow'],95:['Thunderstorms','storm'],96:['Thunderstorms with hail','storm'],99:['Severe thunderstorms with hail','storm']};
+const cond=c=>COND[c]||['Unknown','cloud'];
+function icon(code,day=1,s=28){
+  const k=cond(code)[1],cl='<path d="M7 18a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.2A3.5 3.5 0 0 1 17 18Z"/>',
+  up='<path d="M7 14.5a3.7 3.7 0 0 1-.4-7.4 5.5 5.5 0 0 1 10.6 1.2 3.2 3.2 0 0 1-.2 6.2Z"/>',
+  g={sun:day?'<circle cx="12" cy="12" r="4.3"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>':'<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>',
+  part:(day?'<path d="M16 7.2a3.6 3.6 0 0 1 4 5.2M17.5 2.5v1.6M22 7.8l-1.5.5M13.4 4.2l.9 1.2"/>':'<path d="M21 9.5A4.5 4.5 0 0 1 15.500 4a4.500 4.500 0 0 0-1.500 2"/>')+cl.replace('M7 18','M6 19').replace('H','H'),
+  cloud:cl,rain:up+'<path d="M8.500 17.500l-1 3M12.500 17.500l-1 3M16.500 17.500l-1 3"/>',snow:up+'<path d="M8 18.500h.01M12 18.500h.01M16 18.500h.01M10 21.500h.01M14 21.500h.01" stroke-width="2.600"/>',
+  storm:up+'<path d="M12.500 15.500l-2.500 3.500h3.500L11 22.500"/>',fog:'<path d="M4 8h13M7 12h13M4 16h12M9 20h9"/>'}[k];
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg>`;
+}
+const key=p=>p.lat.toFixed(3)+','+p.lon.toFixed(3);
+const pending={};
+function loadWx(p){
+  const k=key(p)+units;
+  if(wx[k]&&Date.now()-wx[k].at<6e5)return Promise.resolve(wx[k]);
+  return pending[k]??=(async()=>{
+    try{
+      const u=new URLSearchParams({latitude:p.lat,longitude:p.lon,timezone:'auto',forecast_days:7,
+        current:'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_gusts_10m',
+        hourly:'temperature_2m,precipitation_probability,weather_code,is_day',
+        daily:'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max'});
+      if(units==='f'){u.set('temperature_unit','fahrenheit');u.set('wind_speed_unit','mph')}
+      const d=await getJSON('https://api.open-meteo.com/v1/forecast?'+u);
+      if(!d.current||!d.daily)throw Error('bad data');
+      wx[k]={at:Date.now(),d};store.set('wx',wx);return wx[k];
+    }finally{delete pending[k]}
+  })();
+}
+/* wall-clock time at the person's place, "2026-12-22T11:45" */
+const wall=tz=>new Date().toLocaleString('sv-SE',{timeZone:tz,hourCycle:'h23'}).replace(' ','T').slice(0,16);
+const clock=s=>{const h=+s.slice(11,13);return `${h%12||12}:${s.slice(14,16)} ${h<12?'AM':'PM'}`};
+const hr=s=>{const h=+s.slice(11,13);return `${h%12||12} ${h<12?'AM':'PM'}`};
+const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
+const deg=n=>n==null?'–':Math.round(n)+'°';
+const dayName=(d,f='short')=>new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:f});
+function sky(w){
+  if(!w)return 's-none';
+  const {current:c,daily:y,timezone}=w.d,k=cond(c.weather_code)[1],n=wall(timezone),i=y.time.indexOf(n.slice(0,10));
+  if(k==='storm')return 's-storm';if(k==='rain')return 's-rain';if(k==='snow')return c.is_day?'s-snow':'s-cloudn';
+  if(k==='cloud'||k==='fog')return c.is_day?'s-cloud':'s-cloudn';
+  if(i>=0&&[y.sunrise[i],y.sunset[i]].some(s=>s&&Math.abs(mins(s)-mins(n))<35))return 's-dusk';
+  return c.is_day?'s-day':'s-night';
+}
+function summary(p,w,when){
+  const {current:c,daily:y,hourly:h,timezone}=w.d,n=wall(timezone),at=esc(p.place.name);
+  let i=y.time.indexOf(n.slice(0,10));if(i<0)i=0;
+  let j=i;
+  if(when==='tomorrow')j=i+1;else if(when){const f=y.time.findIndex((d,x)=>x>=i&&dayName(d,'long').toLowerCase()===when);if(f>=0)j=f}
+  if(j>i&&y.time[j]){const r=y.precipitation_probability_max[j];
+    return `${j===i+1?'Tomorrow':dayName(y.time[j],'long')} in ${at}: ${cond(y.weather_code[j])[0].toLowerCase()}, high of ${deg(y.temperature_2m_max[j])} and low of ${deg(y.temperature_2m_min[j])}${r==null?'':`, with a ${r}% chance of rain or snow`}.`}
+  let s=`${cond(c.weather_code)[0]} in ${at}. Feels like ${deg(c.apparent_temperature)}, with a high of ${deg(y.temperature_2m_max[i])} and a low of ${deg(y.temperature_2m_min[i])} today.`;
+  const a=h.time.findIndex(t=>t>=n.slice(0,13)),wet=k=>['rain','snow','storm'].includes(k);
+  if(a>=0&&!wet(cond(c.weather_code)[1])){const x=h.precipitation_probability.slice(a,a+12).findIndex(v=>v>=50);
+    if(x>0)s+=` ${cond(h.weather_code[a+x])[1]==='snow'?'Snow':'Rain'} is likely around ${hr(h.time[a+x])}.`;else if(x<0)s+=' No rain or snow likely in the next 12 hours.'}
+  return s;
+}
+/* ---------- home ---------- */
+function drawHome(){
+  $('empty').hidden=people.length>0;$('ask').hidden=!people.length;
+  const ios=/iPhone|iPad/.test(navigator.userAgent),inst=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  $('hint').textContent=ios&&!inst?'First, tap Share, then Add to Home Screen, and open the app from there. People you add in Safari won’t carry over.':'Add a person and where they live, and their weather and local news will show up here.';
+  $('list').innerHTML=people.map(p=>{const w=wx[key(p.place)+units],old=w&&Date.now()-w.at>36e5;
+    return `<li><button class="person sky ${sky(w)}" data-id="${p.id}"><span><b>${esc(p.name)}</b>${esc(placeName(p.place))}<br>${w?clock(wall(w.d.timezone))+(old?' · not updated yet':` · ${cond(w.d.current.weather_code)[0]}`):p.err?'Couldn’t load weather':'Loading…'}</span>${w?icon(w.d.current.weather_code,w.d.current.is_day,34):'<i></i>'}<span class="t">${w?deg(w.d.current.temperature_2m):''}</span></button></li>`}).join('');
+}
+function refresh(){people.forEach(p=>loadWx(p.place).then(()=>{delete p.err},()=>{p.err=1}).then(()=>{if(!current)drawHome()}))}
+$('list').onclick=e=>{const b=e.target.closest('[data-id]');if(b)go(b.dataset.id)};
+function go(id,opt={}){history.pushState({id},'');show(id,opt)}
+function show(id,opt={}){
+  const p=people.find(x=>x.id===id);current=p||null;
+  $('home').hidden=!!p;$('report').hidden=!p;scrollTo(0,0);
+  if(p)drawReport(p,opt);else{speechSynthesis?.cancel();drawHome();refresh()}
+}
+onpopstate=e=>show(e.state?.id);
+/* ---------- report ---------- */
+async function drawReport(p,{when,speak}={}){
+  const R=$('report'),on=()=>current===p;
+  const paint=(w,note)=>{
+    const {current:c,hourly:h,daily:y,timezone:tz}=w.d,n=wall(tz),a=Math.max(0,h.time.findIndex(t=>t>=n.slice(0,13))),i=Math.max(0,y.time.indexOf(n.slice(0,10)));
+    const lo=Math.min(...y.temperature_2m_min.slice(i)),hi=Math.max(...y.temperature_2m_max.slice(i)),sp=hi-lo||1,ws=units==='f'?'mph':'km/h',uv=y.uv_index_max[i];
+    R.innerHTML=head(p,sky(w),`<p>${esc(placeName(p.place))} · ${clock(n)} there</p>
+      <div class="now"><span class="t">${deg(c.temperature_2m)}</span>${icon(c.weather_code,c.is_day,92)}</div>
+      <p class="sum" id="sum">${summary(p,w,when)}</p>${note?`<p style="margin-top:8px"><b>${note}</b></p>`:''}`)+
+    `<div class="wrap"><div id="alerts" role="status"></div>
+    <section><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Hourly forecast">${h.time.slice(a,a+24).map((t,x)=>`<div><small>${x?hr(t):'Now'}</small>${icon(h.weather_code[a+x],h.is_day[a+x])}<b>${deg(h.temperature_2m[a+x])}</b><small>${h.precipitation_probability[a+x]??0}%</small></div>`).join('')}</div><p class="soft" style="margin-top:8px">Percentages are the chance of rain or snow.</p></section>
+    <section><h2>This week</h2>${y.time.slice(i).map((d,x)=>{x+=i;const l=y.temperature_2m_min[x],m=y.temperature_2m_max[x];return `<div class="day"><b>${x===i?'Today':dayName(d)}</b>${icon(y.weather_code[x],1,26)}<span class="soft">${y.precipitation_probability_max[x]??0}%</span><span class="r soft">${deg(l)}</span><span class="track"><i style="left:${(l-lo)/sp*100}%;right:${(hi-m)/sp*100}%"></i></span><b class="r">${deg(m)}</b></div>`}).join('')}</section>
+    <section><h2>Details</h2><dl>
+      <div><dt>Wind</dt><dd>${Math.round(c.wind_speed_10m)} ${ws}</dd></div><div><dt>Gusts</dt><dd>${Math.round(c.wind_gusts_10m)} ${ws}</dd></div>
+      <div><dt>Humidity</dt><dd>${c.relative_humidity_2m}%</dd></div><div><dt>Peak UV today</dt><dd>${uv==null?'–':`${Math.round(uv)} · ${uv<3?'Low':uv<6?'Moderate':uv<8?'High':uv<11?'Very high':'Extreme'}`}</dd></div>
+      <div><dt>Sunrise</dt><dd>${y.sunrise[i]?clock(y.sunrise[i]):'–'}</dd></div><div><dt>Sunset</dt><dd>${y.sunset[i]?clock(y.sunset[i]):'–'}</dd></div></dl></section>
+    <section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section>${foot}</div>`;
+  };
+  const old=wx[key(p.place)+units];
+  if(old)paint(old);
+  else R.innerHTML=head(p,'s-none',`<p>${esc(placeName(p.place))}</p><p class="sum" style="margin-top:14px" role="status">Getting the weather…</p>`)+`<div class="wrap"><section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section>${foot}</div>`;
+  try{const w=await loadWx(p.place);if(!on())return;if(w!==old)paint(w);if(speak)say()}
+  catch{if(!on())return;
+    if(old)paint(old,`Couldn’t update. This is from ${new Date(old.at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})}.`);
+    else R.querySelector('.sum').innerHTML='Couldn’t get the weather. Check your connection. <button id="retry" style="text-decoration:underline;padding:8px 0;font-weight:650">Try again</button>';
+    if(speak)say()}
+  loadAlerts(p,on);loadNews(p,on);
+}
+const foot='<footer>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
+const head=(p,s,inner)=>`<div class="hero sky ${s}"><div class="wrap"><div class="bar"><button data-back><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.500 4 6.500 10l6 6"/></svg>Family</button>${'speechSynthesis' in window?'<button data-say>Read aloud</button>':''}</div><h1>${esc(p.name)}</h1>${inner}</div></div>`;
+$('report').onclick=e=>{
+  if(e.target.closest('[data-back]'))history.back();
+  else if(e.target.closest('[data-say]')){speechSynthesis.speaking?speechSynthesis.cancel():say()}
+  else if(e.target.id==='retry')drawReport(current);
+};
+function say(){
+  const s=$('sum');if(!s||!('speechSynthesis' in window))return;
+  const t=document.querySelector('#report .now .t')?.textContent;
+  speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(`${current.name}. ${/^(Tomorrow|\w+day) /.test(s.textContent)?'':'It’s '+t+'. '}${s.textContent}`.replace(/-(\d)/g,'minus $1').replace(/°/g,' degrees')));
+}
+async function loadAlerts(p,on){
+  const box=()=>on()&&$('alerts');
+  if(!['US','PR','VI','GU','AS','MP'].includes(p.place.cc))return;
+  try{
+    const d=await getJSON(`https://api.weather.gov/alerts/active?point=${p.place.lat.toFixed(4)},${p.place.lon.toFixed(4)}`);
+    const b=box();if(b)b.innerHTML=(d.features||[]).map(({properties:a})=>{const end=a.ends||a.expires;
+      return `<details class="alert"><summary>${esc(a.event)}${end?` until ${new Date(end).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit',timeZone:wx[key(p.place)+units]?.d.timezone,timeZoneName:'short'})}`:''}</summary><p>${esc(a.description)}</p>${a.instruction?`<p>${esc(a.instruction)}</p>`:''}</details>`}).join('');
+  }catch{const b=box();if(b)b.innerHTML='<p class="soft" style="margin-top:14px">Couldn’t check for severe weather alerts.</p>'}
+}
+/* ---------- local news ----------
+   Browsers can't read Google News directly, so rss2json.com converts the feed.
+   Only the town and state are sent. */
+const newsQuery=(p,span)=>`"${p.name}" ${p.cc==='US'?p.admin1||'':p.country||''} when:${span}`.replace(/\s+/g,' ');
+async function fetchNews(p,span){
+  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q:newsQuery(p,span),hl:'en-US',gl:'US',ceid:'US:en'});
+  const d=await getJSON('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(feed));
+  if(d.status!=='ok')throw Error('news');
+  const max=span==='1d'?864e5:7*864e5,seen=new Set();
+  return d.items.map(x=>{const t=new DOMParser().parseFromString(x.title||'','text/html').body.textContent,m=t.match(/^(.*) - (.+)$/s);
+    return {t:m?m[1]:t,s:m?m[2]:'',u:x.link,d:Date.parse((x.pubDate||'').replace(' ','T')+'Z')}})
+    .filter(x=>/^https:\/\//.test(x.u)&&Date.now()-x.d<max&&!seen.has(x.t)&&seen.add(x.t)).sort((a,b)=>b.d-a.d).slice(0,8);
+}
+const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));return m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+(m<2160?' day ago':' days ago')};
+async function loadNews(p,on){
+  const k=key(p.place),more=`<a class="link" target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(newsQuery(p.place,'1d'))}">More on Google News</a>`;
+  const put=h=>{if(on()&&$('news'))$('news').innerHTML=`<h2>News near ${esc(p.place.name)}</h2>`+h+more};
+  try{
+    let n=news[k];
+    if(!n||Date.now()-n.at>18e5){
+      let items=await fetchNews(p.place,'1d'),week=false;
+      if(!items.length){items=await fetchNews(p.place,'7d');week=true}
+      n=news[k]={at:Date.now(),items,week};store.set('news',news);
+    }
+    put(n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+`<ul class="news">${n.items.map(x=>`<li><a href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.t)}</b><span class="soft">${esc(x.s)}${x.s?' · ':''}${ago(x.d)}</span></a></li>`).join('')}</ul>`:'<p class="soft">No recent headlines found for this town.</p>');
+  }catch{put('<p class="soft">Couldn’t load headlines right now.</p>')}
+}
+/* ---------- asking ---------- */
+const norm=s=>' '+s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']s\b/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+function near(a,b){if(Math.abs(a.length-b.length)>1||a.length<4||b.length<4)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;const r=(x,y)=>x===y;
+  return r(a.slice(i+1),b.slice(i+1))||r(a.slice(i),b.slice(i+1))||r(a.slice(i+1),b.slice(i))}
+function find(text){
+  const q=norm(text).replace(/ will (?=it|the|there|be|rain|snow)/g,' ');let hits=[];
+  for(const p of people)for(const n of [p.name,...(p.also||'').split(',')]){const k=norm(n);if(!k.trim())continue;
+    for(const v of [k,k.trimEnd()+'s ']){const at=q.indexOf(v);if(at>=0)hits.push({p,at,end:at+v.length})}}
+  hits=hits.filter(h=>!hits.some(o=>o.p!==h.p&&o.at<=h.at&&o.end>=h.end&&o.end-o.at>h.end-h.at));
+  const sure=[...new Set(hits.map(h=>h.p))];if(sure.length)return {sure};
+  const w=q.trim().split(' ');
+  return {sure,maybe:people.filter(p=>[p.name,...(p.also||'').split(',')].some(n=>w.some(x=>near(x,norm(n).trim()))))};
+}
+function msg(html){$('askmsg').hidden=!html;$('askmsg').innerHTML=html}
+function ask(text,speak){
+  if(!text.trim())return;
+  const {sure,maybe=[]}=find(text),when=(text.toLowerCase().match(/\b(tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/)||[])[1],opt={when,speak};
+  if(sure.length===1){msg('');$('q').value='';$('q').blur();return go(sure[0].id,opt)}
+  const c=sure.length?sure:maybe;
+  msg(c.length?`${sure.length?'Which one?':'Did you mean?'}<br>`+c.map((p,i)=>`<button data-i="${i}">${esc(p.name)}, ${esc(p.place.name)}</button>`).join(''):`I heard “${esc(text)}” but didn’t find anyone on your list.`);
+  $('askmsg').onclick=e=>{const i=e.target.dataset.i;if(i!=null){msg('');$('q').value='';go(c[i].id,opt)}};
+}
+document.querySelector('.ask form').onsubmit=e=>{e.preventDefault();ask($('q').value)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+$('mic').onclick=()=>{
+  if(rec){rec.stop();return}
+  const typed=()=>{msg('Tap the microphone on your keyboard, then speak.');$('q').focus()};
+  if(!SR||navigator.standalone)return typed(); /* iPhone home-screen apps can't use speech recognition reliably */
+  if('speechSynthesis' in window)speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  rec=new SR();rec.lang='en-US';let got=false;
+  rec.onresult=e=>{got=true;ask(e.results[0][0].transcript,true)};
+  rec.onerror=e=>{got=true;e.error==='no-speech'?msg('Didn’t catch that. Try again.'):e.error==='aborted'?msg(''):typed()};
+  rec.onend=()=>{rec=null;$('mic').classList.remove('on');if(!got)msg('')};
+  try{rec.start();$('mic').classList.add('on');msg('Listening…')}catch{rec=null;typed()}
+};
+/* ---------- add / edit / delete ---------- */
+const ST='AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming'.split(',').map(s=>[s.slice(0,2).toLowerCase(),s.slice(3).toLowerCase()]);
+async function geocode(text){
+  let [city,...rest]=text.split(',').map(s=>s.trim()),hint=rest.join(' ').replace(/\b\d{5}\b/,'').trim().toLowerCase();
+  if(!hint){const l=city.toLowerCase(),s=ST.find(([a,n])=>l.endsWith(' '+a)||(l.endsWith(' '+n)&&l!==n));
+    if(s){hint=s[1];city=city.slice(0,-(l.endsWith(' '+s[0])?s[0]:s[1]).length).trim()}}
+  hint=(ST.find(([a])=>a===hint)||[,hint])[1];
+  const look=async q=>(await getJSON('https://geocoding-api.open-meteo.com/v1/search?'+new URLSearchParams({name:q,count:30,language:'en',format:'json'}))).results||[];
+  let r=await look(city);
+  if(hint){const f=r.filter(x=>[x.admin1,x.country,x.country_code].some(v=>v&&(v.toLowerCase()===hint||(hint.length>3&&v.toLowerCase().startsWith(hint)))));if(f.length)r=f}
+  return r.slice(0,6).map(x=>({name:x.name,admin1:x.admin1,admin2:x.admin2,country:x.country,cc:x.country_code,lat:x.latitude,lon:x.longitude}));
+}
+let gt,gs=0;
+const pmsg=t=>$('pmsg').textContent=t;
+$('pplace').oninput=()=>{picked=null;gs++;clearTimeout(gt);$('places').innerHTML='';pmsg('');if($('pplace').value.trim().length>2)gt=setTimeout(lookup,450)};
+async function lookup(){
+  clearTimeout(gt);const n=++gs,v=$('pplace').value.trim();if(v.length<2)return;pmsg('Searching…');
+  try{const r=await geocode(v);if(n!==gs)return;
+    pmsg(r.length?'Tap the right place.':'No place found. Try just the city name or ZIP code.');
+    $('places').innerHTML=r.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.name)}<br><span class="soft">${esc([x.admin2,x.admin1,x.country].filter(Boolean).join(', '))}</span></button>`).join('');
+    $('places').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;picked=r[b.dataset.i];$('pplace').value=placeName(picked);$('places').innerHTML='';pmsg('')};
+  }catch{if(n===gs)pmsg('Couldn’t search for places. Check your connection and try again.')}
+}
+function form(p){
+  editing=p||null;picked=p?.place||null;gs++;clearTimeout(gt);
+  $('pname').value=p?.name||'';$('palso').value=p?.also||'';$('pplace').value=p?placeName(p.place):'';
+  $('ftitle').textContent=p?`Edit ${p.name}`:'Add someone';$('save').textContent=p?'Save changes':'Add';$('cancel').hidden=!p;$('places').innerHTML='';pmsg('');
+}
+function manage(){
+  $('msec').hidden=!people.length;
+  $('manage').innerHTML=people.map(p=>`<li data-id="${p.id}"><div><b>${esc(p.name)}</b><br><span class="soft">${esc(placeName(p.place))}</span></div><button data-edit aria-label="Edit ${esc(p.name)}">Edit</button><button class="del" aria-label="Delete ${esc(p.name)}">Delete</button></li>`).join('');
+  document.querySelectorAll('[data-u]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.u===units));
+}
+const commit=()=>{const ok=store.set('people',people.map(({err,...p})=>p));manage();return ok};
+$('pform').onsubmit=e=>{e.preventDefault();
+  const name=$('pname').value.trim();
+  if(!name){pmsg('Enter a name first.');return $('pname').focus()}
+  if(!picked){if($('places').children.length)return pmsg('Tap the right place in the list above.');if($('pplace').value.trim())return lookup();pmsg('Enter where they live.');return $('pplace').focus()}
+  const v={name,also:$('palso').value.trim(),place:picked};
+  if(editing)Object.assign(editing,v);else people.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),...v});
+  const was=editing;form();const ok=commit();
+  pmsg(ok?`${name} ${was?'updated':'added'}.`:'Added, but this browser is blocking storage, so the list won’t be saved.');document.activeElement.blur();
+};
+$('cancel').onclick=()=>form();
+$('manage').onclick=e=>{
+  const li=e.target.closest('li');if(!li)return;const p=people.find(x=>x.id===li.dataset.id);
+  if(e.target.matches('[data-edit]')){form(p);$('people').scrollTo(0,0)}
+  else if(e.target.matches('.del')){
+    if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent=`Delete ${p.name}?`;setTimeout(()=>{if(e.target.isConnected){delete e.target.dataset.sure;e.target.textContent='Delete'}},4000);return}
+    people=people.filter(x=>x!==p);if(editing===p)form();commit()}
+};
+document.querySelector('.units').onclick=e=>{const u=e.target.dataset.u;if(u){units=u;store.set('units',u);manage()}};
+$('add').onclick=$('add2').onclick=()=>{form();manage();msg('');$('people').showModal();$('people').scrollTo(0,0);if(!people.length)$('pname').focus()};
+$('done').onclick=()=>$('people').close();
+$('people').onclose=()=>{drawHome();refresh()};
+/* ---------- start ---------- */
+{const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k))delete news[k]}
+history.replaceState(null,'');show();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('people').open)current?drawReport(current):refresh()});
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
