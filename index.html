@@ -72,6 +72,7 @@ input::placeholder{color:var(--soft);opacity:1}
 /* report */
 .hero{padding:calc(10px + env(safe-area-inset-top)) 0 24px;border-radius:0 0 28px 28px}
 .bar{display:flex;justify-content:space-between;align-items:center;margin:0 -8px 8px}
+.bar button:disabled{opacity:.7}
 .bar button{min-height:44px;padding:0 10px;font-weight:650;display:flex;align-items:center;gap:6px}
 .hero h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
 .now{display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px}
@@ -190,9 +191,9 @@ function icon(code,day=1,s=28){
 }
 const key=p=>p.lat.toFixed(3)+','+p.lon.toFixed(3);
 const pending={};
-function loadWx(p){
+function loadWx(p,force){
   const k=key(p)+units;
-  if(wx[k]&&Date.now()-wx[k].at<6e5)return Promise.resolve(wx[k]);
+  if(!force&&wx[k]&&Date.now()-wx[k].at<6e5)return Promise.resolve(wx[k]);
   return pending[k]??=(async()=>{
     try{
       const u=new URLSearchParams({latitude:p.lat,longitude:p.lon,timezone:'auto',forecast_days:7,
@@ -274,15 +275,16 @@ function show(id,opt={}){
 }
 onpopstate=e=>show(e.state?.id);
 /* ---------- report ---------- */
-async function drawReport(p,{when,speak}={}){
+async function drawReport(p,{when,speak,force}={}){
   const R=$('report'),on=()=>current===p;
   const paint=(w,note)=>{
     const {current:c,hourly:h,daily:y,timezone:tz}=w.d,n=wall(tz),a=Math.max(0,h.time.findIndex(t=>t>=n.slice(0,13))),i=Math.max(0,y.time.indexOf(n.slice(0,10)));
     const lo=Math.min(...y.temperature_2m_min.slice(i)),hi=Math.max(...y.temperature_2m_max.slice(i)),sp=hi-lo||1,ws=units==='f'?'mph':'km/h',uv=y.uv_index_max[i];
+    const alerts=force&&$('alerts')?.innerHTML||'';
     R.innerHTML=head(p,sky(w),`<p>${esc(placeName(p.place))}</p>${timeBlock(p)}
       <div class="now"><span class="t">${deg(c.temperature_2m)}</span>${icon(c.weather_code,c.is_day,92)}</div>
       <p class="sum" id="sum">${summary(p,w,when)}</p>${note?`<p style="margin-top:8px"><b>${note}</b></p>`:''}`)+
-    `<div class="wrap"><div id="alerts" role="status"></div>
+    `<div class="wrap"><div id="alerts" role="status">${alerts}</div>
     <section><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Hourly forecast">${h.time.slice(a,a+24).map((t,x)=>`<div><small>${x?hr(t):'Now'}</small>${icon(h.weather_code[a+x],h.is_day[a+x])}<b>${deg(h.temperature_2m[a+x])}</b><small>${h.precipitation_probability[a+x]??0}%</small></div>`).join('')}</div><p class="soft" style="margin-top:8px">Percentages are the chance of rain or snow.</p></section>
     <section><h2>This week</h2>${y.time.slice(i).map((d,x)=>{x+=i;const l=y.temperature_2m_min[x],m=y.temperature_2m_max[x];return `<div class="day"><b>${x===i?'Today':dayName(d)}</b>${icon(y.weather_code[x],1,26)}<span class="soft">${y.precipitation_probability_max[x]??0}%</span><span class="r soft">${deg(l)}</span><span class="track"><i style="left:${(l-lo)/sp*100}%;right:${(hi-m)/sp*100}%"></i></span><b class="r">${deg(m)}</b></div>`}).join('')}</section>
     <section><h2>Details</h2><dl>
@@ -292,20 +294,25 @@ async function drawReport(p,{when,speak}={}){
     <section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section><section id="fun"><h2>Things to do in ${esc(p.place.name)}</h2><p class="soft">Looking…</p></section>${foot}</div>`;
   };
   const old=wx[key(p.place)+units];
-  if(old)paint(old);
+  if(force&&old)busy(true);
+  else if(old)paint(old);
   else R.innerHTML=head(p,'s-none',`<p>${esc(placeName(p.place))}</p>${timeBlock(p)}<p class="sum" style="margin-top:14px" role="status">Getting the weather…</p>`)+`<div class="wrap"><section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section><section id="fun"><h2>Things to do in ${esc(p.place.name)}</h2><p class="soft">Looking…</p></section>${foot}</div>`;
-  try{const w=await loadWx(p.place);if(!on())return;if(w!==old)paint(w);if(speak)say()}
+  try{const w=await loadWx(p.place,force);if(!on())return;if(w!==old)paint(w);if(speak)say()}
   catch{if(!on())return;
     if(old)paint(old,`Couldn’t update. This is from ${new Date(old.at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})}.`);
     else R.querySelector('.sum').innerHTML='Couldn’t get the weather. Check your connection. <button id="retry" style="text-decoration:underline;padding:8px 0;font-weight:650">Try again</button>';
     if(speak)say()}
-  loadAlerts(p,on);loadNews(p,on);loadFun(p,on);
+  if(force)busy(true);
+  const ok=await Promise.all([loadAlerts(p,on),loadNews(p,on,force),loadFun(p,on,force)]);
+  if(force&&on()){busy(false);$('rstat').textContent=ok[1]&&ok[2]?`Updated at ${clock(wall(myTz))}`:'Some things couldn’t update. Try again in a minute.'}
 }
+function busy(b){const x=document.querySelector('[data-refresh]');if(!x)return;x.disabled=b;x.textContent=b?'Refreshing…':'Refresh'}
 const foot='<footer>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
-const head=(p,s,inner)=>`<div class="hero sky ${s}"><div class="wrap"><div class="bar"><button data-back><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.500 4 6.500 10l6 6"/></svg>Family</button>${'speechSynthesis' in window?'<button data-say>Read aloud</button>':''}</div><h1>${esc(p.name)}</h1>${inner}</div></div>`;
+const head=(p,s,inner)=>`<div class="hero sky ${s}"><div class="wrap"><div class="bar"><button data-back><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.500 4 6.500 10l6 6"/></svg>Family</button><span style="display:flex">${'speechSynthesis' in window?'<button data-say>Read aloud</button>':''}<button data-refresh>Refresh</button></span></div><p id="rstat" role="status" style="font-size:15px;text-align:right"></p><h1>${esc(p.name)}</h1>${inner}</div></div>`;
 $('report').onclick=e=>{
   if(e.target.closest('[data-back]'))history.back();
   else if(e.target.closest('[data-say]')){speechSynthesis.speaking?speechSynthesis.cancel():say()}
+  else if(e.target.closest('[data-refresh]'))drawReport(current,{force:true});
   else if(e.target.id==='retry')drawReport(current);
 };
 function say(){
@@ -326,8 +333,8 @@ async function loadAlerts(p,on){
    Browsers can't read Google News directly, so rss2json.com converts the feed.
    Only the town and state are sent. */
 const newsQuery=(p,span)=>`"${p.name}" ${p.cc==='US'?p.admin1||'':p.country||''} when:${span}`.replace(/\s+/g,' ');
-async function fetchNews(q,days){
-  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q,hl:'en-US',gl:'US',ceid:'US:en'});
+async function fetchNews(q,days,force){
+  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q,hl:'en-US',gl:'US',ceid:'US:en',...(force?{t:Math.floor(Date.now()/6e4)}:{})}); /* a new address each minute asks for a fresh copy instead of a saved one */
   const d=await getJSON('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(feed));
   if(d.status!=='ok')throw Error('news');
   const max=days*864e5,seen=new Set();
@@ -338,28 +345,32 @@ async function fetchNews(q,days){
 const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));return m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+(m<2160?' day ago':' days ago')};
 const links=a=>`<ul class="news">${a.map(x=>`<li><a href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.t)}</b><span class="soft">${esc(x.s)}${x.s?' · ':''}${ago(x.d)}</span></a></li>`).join('')}</ul>`;
 /* things to do: local coverage of events and openings from the past two weeks */
-async function loadFun(p,on){
+async function loadFun(p,on,force){
   const k=key(p.place)+'|fun',where=placeName(p.place),put=h=>{if(on()&&$('fun'))$('fun').innerHTML=`<h2>Things to do in ${esc(p.place.name)}</h2>${h}<a class="link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('upcoming events in '+where)}">See upcoming events in ${esc(p.place.name)}</a>`};
+  const draw=n=>n.items.length?`<p class="soft" style="margin-bottom:12px">Events and new places in recent local coverage. Check the date before you go.</p>${links(n.items)}`:'<p class="soft">Nothing found in recent local coverage.</p>';
+  if(news[k])put(draw(news[k]));
   try{
     let n=news[k];
-    if(!n||Date.now()-n.at>216e5){
-      n=news[k]={at:Date.now(),items:(await fetchNews(newsQuery(p.place,'14d')+' ("things to do" OR festival OR concert OR "grand opening" OR "now open")',14)).slice(0,6)};store.set('news',news);
+    if(!n||force||Date.now()-n.at>216e5){
+      n=news[k]={at:Date.now(),items:(await fetchNews(newsQuery(p.place,'14d')+' ("things to do" OR festival OR concert OR "grand opening" OR "now open")',14,force)).slice(0,6)};store.set('news',news);
     }
-    put(n.items.length?`<p class="soft" style="margin-bottom:12px">Events and new places in recent local coverage. Check the date before you go.</p>${links(n.items)}`:'<p class="soft">Nothing found in recent local coverage.</p>');
-  }catch{put('<p class="soft">Couldn’t load ideas right now.</p>')}
+    put(draw(n));return true;
+  }catch{put(news[k]?'<p class="soft" style="margin-bottom:12px">Couldn’t update. These are saved from earlier.</p>'+draw(news[k]):'<p class="soft">Couldn’t load ideas right now.</p>')}
 }
-async function loadNews(p,on){
+async function loadNews(p,on,force){
   const k=key(p.place),more=`<a class="link" target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(newsQuery(p.place,'1d'))}">More on Google News</a>`;
   const put=h=>{if(on()&&$('news'))$('news').innerHTML=`<h2>News near ${esc(p.place.name)}</h2>`+h+more};
+  const draw=n=>n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+links(n.items):'<p class="soft">No recent headlines found for this town.</p>';
+  if(news[k])put(draw(news[k]));
   try{
     let n=news[k];
-    if(!n||Date.now()-n.at>18e5){
-      let items=await fetchNews(newsQuery(p.place,'1d'),1),week=false;
-      if(!items.length){items=await fetchNews(newsQuery(p.place,'7d'),7);week=true}
+    if(!n||force||Date.now()-n.at>18e5){
+      let items=await fetchNews(newsQuery(p.place,'1d'),1,force),week=false;
+      if(!items.length){items=await fetchNews(newsQuery(p.place,'7d'),7,force);week=true}
       n=news[k]={at:Date.now(),items,week};store.set('news',news);
     }
-    put(n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+links(n.items):'<p class="soft">No recent headlines found for this town.</p>');
-  }catch{put('<p class="soft">Couldn’t load headlines right now.</p>')}
+    put(draw(n));return true;
+  }catch{put(news[k]?'<p class="soft" style="margin-bottom:12px">Couldn’t update. These are saved from earlier.</p>'+draw(news[k]):'<p class="soft">Couldn’t load headlines right now.</p>')}
 }
 /* ---------- asking ---------- */
 const norm=s=>' '+s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']s\b/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
