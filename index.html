@@ -43,10 +43,19 @@ svg{display:block}
 .s-none{--a:#cfd8e0;--b:#e3e9ee;--i:#22303c}
 /* home */
 #list{list-style:none;margin:0;padding:0 0 120px;display:grid;gap:10px}
-.person{width:100%;min-height:96px;text-align:left;border-radius:20px;padding:14px 18px;display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center}
+#list li{display:flex;align-items:center;gap:8px}
+.rm{flex:none;min-height:48px;padding:0 12px;border-radius:14px;color:var(--bad);font-weight:650}
+.rm[data-sure]{background:var(--bad);color:var(--bg)}
+.person{flex:1;min-width:0;min-height:96px;text-align:left;border-radius:20px;padding:14px 18px;display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center}
 .person b{display:block;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
 .person span{font-size:15px}
 .person .t{font-size:36px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.person .lt{font-weight:700;font-size:17px}
+.call{display:flex;align-items:center;gap:7px}
+.call::before{content:'';width:9px;height:9px;border-radius:50%;border:2px solid currentColor;flex:none}
+.call.ok::before{background:currentColor}
+.ltime{margin-top:12px}.ltime b{font-size:24px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two label{font-weight:400;margin:0;color:var(--soft);font-size:15px}
 .empty{padding:40px 0;max-width:34ch}
 .empty h2{font-size:24px;line-height:1.2;margin-bottom:8px}
 .empty p{color:var(--soft);margin-bottom:20px}
@@ -114,8 +123,9 @@ label em{font-weight:400;font-style:normal;color:var(--soft)}
 <body>
 <main id="home">
   <div class="wrap">
-    <header class="top"><h1>Family</h1>
-      <button class="round plus" id="add" aria-label="Add or delete people"><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></header>
+    <header class="top"><h1>Family</h1><span style="display:flex;gap:6px">
+      <button class="btn quiet" id="edit" aria-pressed="false">Edit</button>
+      <button class="round plus" id="add" aria-label="Add or delete people"><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></span></header>
     <div class="empty" id="empty" hidden>
       <h2>Who do you want to check on?</h2>
       <p id="hint"></p>
@@ -138,7 +148,10 @@ label em{font-weight:400;font-style:normal;color:var(--soft)}
     <label for="pname">Name</label><input id="pname" maxlength="40" placeholder="Mom">
     <label for="palso">Also called <em>(optional, for asking)</em></label><input id="palso" maxlength="80" placeholder="Grandma, Susan">
     <label for="pplace">Where they live</label><input id="pplace" placeholder="City or ZIP code" enterkeyhint="search">
-    <div id="places"></div><p id="pmsg" role="status"></p>
+    <div id="places"></div>
+    <label id="chl">Good hours to call <em>(their local time)</em></label>
+    <div class="two" role="group" aria-labelledby="chl"><label>From<input type="time" id="pfrom" required></label><label>Until<input type="time" id="pto" required></label></div>
+    <p id="pmsg" role="status"></p>
     <div class="acts"><button class="btn" id="save">Add</button><button type="button" class="btn quiet" id="cancel" hidden>Cancel</button></div>
   </form>
   <section id="msec"><h2>Your people</h2><ul id="manage"></ul></section>
@@ -153,7 +166,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('fw.'+k))??d}catch{return d}},
   set(k,v){try{localStorage.setItem('fw.'+k,JSON.stringify(v));return true}catch{return false}}};
 let people=store.get('people',[]),units=store.get('units','f'),wx=store.get('wx',{}),news=store.get('news',{});
-let current=null,editing=null,picked=null;
+let removing=false,current=null,editing=null,picked=null;
 const placeName=p=>[p.name,p.cc==='US'?p.admin1:p.country].filter(Boolean).join(', ');
 async function getJSON(url,ms=12000){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
@@ -195,6 +208,24 @@ function loadWx(p){
 }
 /* wall-clock time at the person's place, "2026-12-22T11:45" */
 const wall=tz=>new Date().toLocaleString('sv-SE',{timeZone:tz,hourCycle:'h23'}).replace(' ','T').slice(0,16);
+const myTz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const tzOf=p=>p.place.tz||wx[key(p.place)+units]?.d.timezone;
+const timeText=p=>{const n=wall(tzOf(p));return clock(n)+(n.slice(0,10)!==wall(myTz).slice(0,10)?' '+dayName(n.slice(0,10)):'')};
+function offset(p){
+  const d=Math.round((Date.parse(wall(tzOf(p))+'Z')-Date.parse(wall(myTz)+'Z'))/9e5)/4,a=Math.abs(d);
+  return d?`${a} hour${a===1?'':'s'} ${d>0?'ahead of':'behind'} you`:'Same time as you';
+}
+function callInfo(p){
+  const from=p.from||'09:00',to=p.to||'21:00',n=wall(tzOf(p)).slice(11),ok=from===to||(from<to?n>=from&&n<to:n>=from||n<to),f=t=>clock('0000-00-00T'+t).replace(':00','');
+  return {ok,t:ok?'Good time to call':`Better to call after ${f(from)}`};
+}
+const callTag=p=>{const c=callInfo(p);return `<span class="call${c.ok?' ok':''}" data-call="${p.id}">${c.t}</span>`};
+const timeBlock=p=>tzOf(p)?`<p class="ltime"><b data-time="${p.id}">${timeText(p)}</b> there now<br>${offset(p)}</p>${callTag(p)}`:'';
+function tick(){
+  document.querySelectorAll('[data-time],[data-call]').forEach(e=>{const p=people.find(x=>x.id===(e.dataset.time||e.dataset.call));if(!p)return;
+    if(e.dataset.time)e.textContent=timeText(p);else{const c=callInfo(p);e.textContent=c.t;e.classList.toggle('ok',c.ok)}});
+}
+setInterval(tick,5000);
 const clock=s=>{const h=+s.slice(11,13);return `${h%12||12}:${s.slice(14,16)} ${h<12?'AM':'PM'}`};
 const hr=s=>{const h=+s.slice(11,13);return `${h%12||12} ${h<12?'AM':'PM'}`};
 const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
@@ -223,14 +254,18 @@ function summary(p,w,when){
 }
 /* ---------- home ---------- */
 function drawHome(){
-  $('empty').hidden=people.length>0;$('ask').hidden=!people.length;
+  if(!people.length)removing=false;$('edit').hidden=!people.length;$('edit').textContent=removing?'Done':'Edit';$('edit').setAttribute('aria-pressed',removing);$('empty').hidden=people.length>0;$('ask').hidden=!people.length;
   const ios=/iPhone|iPad/.test(navigator.userAgent),inst=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   $('hint').textContent=ios&&!inst?'First, tap Share, then Add to Home Screen, and open the app from there. People you add in Safari won’t carry over.':'Add a person and where they live, and their weather and local news will show up here.';
   $('list').innerHTML=people.map(p=>{const w=wx[key(p.place)+units],old=w&&Date.now()-w.at>36e5;
-    return `<li><button class="person sky ${sky(w)}" data-id="${p.id}"><span><b>${esc(p.name)}</b>${esc(placeName(p.place))}<br>${w?clock(wall(w.d.timezone))+(old?' · not updated yet':` · ${cond(w.d.current.weather_code)[0]}`):p.err?'Couldn’t load weather':'Loading…'}</span>${w?icon(w.d.current.weather_code,w.d.current.is_day,34):'<i></i>'}<span class="t">${w?deg(w.d.current.temperature_2m):''}</span></button></li>`}).join('');
+    return `<li><button class="person sky ${sky(w)}" data-id="${p.id}"><span><b>${esc(p.name)}</b>${esc(placeName(p.place))}<br>${tzOf(p)?`<span class="lt" data-time="${p.id}">${timeText(p)}</span> · `:''}${w?(old?'not updated yet':cond(w.d.current.weather_code)[0]):p.err?'Couldn’t load weather':'Loading…'}${tzOf(p)?callTag(p):''}</span>${w?icon(w.d.current.weather_code,w.d.current.is_day,34):'<i></i>'}<span class="t">${w?deg(w.d.current.temperature_2m):''}</span></button>${removing?`<button class="rm" data-rm="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>`:''}</li>`}).join('');
 }
 function refresh(){people.forEach(p=>loadWx(p.place).then(()=>{delete p.err},()=>{p.err=1}).then(()=>{if(!current)drawHome()}))}
-$('list').onclick=e=>{const b=e.target.closest('[data-id]');if(b)go(b.dataset.id)};
+$('edit').onclick=()=>{removing=!removing;drawHome()};
+$('list').onclick=e=>{const x=e.target.closest('[data-rm]');
+  if(x){if(!x.dataset.sure){x.dataset.sure=1;x.textContent='Sure?';x.setAttribute('aria-label','Tap again to confirm removal');setTimeout(()=>{if(x.isConnected)drawHome()},4000);return}
+    people=people.filter(p=>p.id!==x.dataset.rm);commit();return drawHome()}
+  const b=e.target.closest('[data-id]');if(b)go(b.dataset.id)};
 function go(id,opt={}){history.pushState({id},'');show(id,opt)}
 function show(id,opt={}){
   const p=people.find(x=>x.id===id);current=p||null;
@@ -244,7 +279,7 @@ async function drawReport(p,{when,speak}={}){
   const paint=(w,note)=>{
     const {current:c,hourly:h,daily:y,timezone:tz}=w.d,n=wall(tz),a=Math.max(0,h.time.findIndex(t=>t>=n.slice(0,13))),i=Math.max(0,y.time.indexOf(n.slice(0,10)));
     const lo=Math.min(...y.temperature_2m_min.slice(i)),hi=Math.max(...y.temperature_2m_max.slice(i)),sp=hi-lo||1,ws=units==='f'?'mph':'km/h',uv=y.uv_index_max[i];
-    R.innerHTML=head(p,sky(w),`<p>${esc(placeName(p.place))} · ${clock(n)} there</p>
+    R.innerHTML=head(p,sky(w),`<p>${esc(placeName(p.place))}</p>${timeBlock(p)}
       <div class="now"><span class="t">${deg(c.temperature_2m)}</span>${icon(c.weather_code,c.is_day,92)}</div>
       <p class="sum" id="sum">${summary(p,w,when)}</p>${note?`<p style="margin-top:8px"><b>${note}</b></p>`:''}`)+
     `<div class="wrap"><div id="alerts" role="status"></div>
@@ -254,17 +289,17 @@ async function drawReport(p,{when,speak}={}){
       <div><dt>Wind</dt><dd>${Math.round(c.wind_speed_10m)} ${ws}</dd></div><div><dt>Gusts</dt><dd>${Math.round(c.wind_gusts_10m)} ${ws}</dd></div>
       <div><dt>Humidity</dt><dd>${c.relative_humidity_2m}%</dd></div><div><dt>Peak UV today</dt><dd>${uv==null?'–':`${Math.round(uv)} · ${uv<3?'Low':uv<6?'Moderate':uv<8?'High':uv<11?'Very high':'Extreme'}`}</dd></div>
       <div><dt>Sunrise</dt><dd>${y.sunrise[i]?clock(y.sunrise[i]):'–'}</dd></div><div><dt>Sunset</dt><dd>${y.sunset[i]?clock(y.sunset[i]):'–'}</dd></div></dl></section>
-    <section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section>${foot}</div>`;
+    <section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section><section id="fun"><h2>Things to do in ${esc(p.place.name)}</h2><p class="soft">Looking…</p></section>${foot}</div>`;
   };
   const old=wx[key(p.place)+units];
   if(old)paint(old);
-  else R.innerHTML=head(p,'s-none',`<p>${esc(placeName(p.place))}</p><p class="sum" style="margin-top:14px" role="status">Getting the weather…</p>`)+`<div class="wrap"><section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section>${foot}</div>`;
+  else R.innerHTML=head(p,'s-none',`<p>${esc(placeName(p.place))}</p>${timeBlock(p)}<p class="sum" style="margin-top:14px" role="status">Getting the weather…</p>`)+`<div class="wrap"><section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section><section id="fun"><h2>Things to do in ${esc(p.place.name)}</h2><p class="soft">Looking…</p></section>${foot}</div>`;
   try{const w=await loadWx(p.place);if(!on())return;if(w!==old)paint(w);if(speak)say()}
   catch{if(!on())return;
     if(old)paint(old,`Couldn’t update. This is from ${new Date(old.at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})}.`);
     else R.querySelector('.sum').innerHTML='Couldn’t get the weather. Check your connection. <button id="retry" style="text-decoration:underline;padding:8px 0;font-weight:650">Try again</button>';
     if(speak)say()}
-  loadAlerts(p,on);loadNews(p,on);
+  loadAlerts(p,on);loadNews(p,on);loadFun(p,on);
 }
 const foot='<footer>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
 const head=(p,s,inner)=>`<div class="hero sky ${s}"><div class="wrap"><div class="bar"><button data-back><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.500 4 6.500 10l6 6"/></svg>Family</button>${'speechSynthesis' in window?'<button data-say>Read aloud</button>':''}</div><h1>${esc(p.name)}</h1>${inner}</div></div>`;
@@ -291,27 +326,39 @@ async function loadAlerts(p,on){
    Browsers can't read Google News directly, so rss2json.com converts the feed.
    Only the town and state are sent. */
 const newsQuery=(p,span)=>`"${p.name}" ${p.cc==='US'?p.admin1||'':p.country||''} when:${span}`.replace(/\s+/g,' ');
-async function fetchNews(p,span){
-  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q:newsQuery(p,span),hl:'en-US',gl:'US',ceid:'US:en'});
+async function fetchNews(q,days){
+  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q,hl:'en-US',gl:'US',ceid:'US:en'});
   const d=await getJSON('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(feed));
   if(d.status!=='ok')throw Error('news');
-  const max=span==='1d'?864e5:7*864e5,seen=new Set();
+  const max=days*864e5,seen=new Set();
   return d.items.map(x=>{const t=new DOMParser().parseFromString(x.title||'','text/html').body.textContent,m=t.match(/^(.*) - (.+)$/s);
     return {t:m?m[1]:t,s:m?m[2]:'',u:x.link,d:Date.parse((x.pubDate||'').replace(' ','T')+'Z')}})
     .filter(x=>/^https:\/\//.test(x.u)&&Date.now()-x.d<max&&!seen.has(x.t)&&seen.add(x.t)).sort((a,b)=>b.d-a.d).slice(0,8);
 }
 const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));return m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+(m<2160?' day ago':' days ago')};
+const links=a=>`<ul class="news">${a.map(x=>`<li><a href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.t)}</b><span class="soft">${esc(x.s)}${x.s?' · ':''}${ago(x.d)}</span></a></li>`).join('')}</ul>`;
+/* things to do: local coverage of events and openings from the past two weeks */
+async function loadFun(p,on){
+  const k=key(p.place)+'|fun',where=placeName(p.place),put=h=>{if(on()&&$('fun'))$('fun').innerHTML=`<h2>Things to do in ${esc(p.place.name)}</h2>${h}<a class="link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('upcoming events in '+where)}">See upcoming events in ${esc(p.place.name)}</a>`};
+  try{
+    let n=news[k];
+    if(!n||Date.now()-n.at>216e5){
+      n=news[k]={at:Date.now(),items:(await fetchNews(newsQuery(p.place,'14d')+' ("things to do" OR festival OR concert OR "grand opening" OR "now open")',14)).slice(0,6)};store.set('news',news);
+    }
+    put(n.items.length?`<p class="soft" style="margin-bottom:12px">Events and new places in recent local coverage. Check the date before you go.</p>${links(n.items)}`:'<p class="soft">Nothing found in recent local coverage.</p>');
+  }catch{put('<p class="soft">Couldn’t load ideas right now.</p>')}
+}
 async function loadNews(p,on){
   const k=key(p.place),more=`<a class="link" target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(newsQuery(p.place,'1d'))}">More on Google News</a>`;
   const put=h=>{if(on()&&$('news'))$('news').innerHTML=`<h2>News near ${esc(p.place.name)}</h2>`+h+more};
   try{
     let n=news[k];
     if(!n||Date.now()-n.at>18e5){
-      let items=await fetchNews(p.place,'1d'),week=false;
-      if(!items.length){items=await fetchNews(p.place,'7d');week=true}
+      let items=await fetchNews(newsQuery(p.place,'1d'),1),week=false;
+      if(!items.length){items=await fetchNews(newsQuery(p.place,'7d'),7);week=true}
       n=news[k]={at:Date.now(),items,week};store.set('news',news);
     }
-    put(n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+`<ul class="news">${n.items.map(x=>`<li><a href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.t)}</b><span class="soft">${esc(x.s)}${x.s?' · ':''}${ago(x.d)}</span></a></li>`).join('')}</ul>`:'<p class="soft">No recent headlines found for this town.</p>');
+    put(n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+links(n.items):'<p class="soft">No recent headlines found for this town.</p>');
   }catch{put('<p class="soft">Couldn’t load headlines right now.</p>')}
 }
 /* ---------- asking ---------- */
@@ -359,7 +406,7 @@ async function geocode(text){
   const look=async q=>(await getJSON('https://geocoding-api.open-meteo.com/v1/search?'+new URLSearchParams({name:q,count:30,language:'en',format:'json'}))).results||[];
   let r=await look(city);
   if(hint){const f=r.filter(x=>[x.admin1,x.country,x.country_code].some(v=>v&&(v.toLowerCase()===hint||(hint.length>3&&v.toLowerCase().startsWith(hint)))));if(f.length)r=f}
-  return r.slice(0,6).map(x=>({name:x.name,admin1:x.admin1,admin2:x.admin2,country:x.country,cc:x.country_code,lat:x.latitude,lon:x.longitude}));
+  return r.slice(0,6).map(x=>({name:x.name,admin1:x.admin1,admin2:x.admin2,country:x.country,cc:x.country_code,lat:x.latitude,lon:x.longitude,tz:x.timezone}));
 }
 let gt,gs=0;
 const pmsg=t=>$('pmsg').textContent=t;
@@ -374,7 +421,7 @@ async function lookup(){
 }
 function form(p){
   editing=p||null;picked=p?.place||null;gs++;clearTimeout(gt);
-  $('pname').value=p?.name||'';$('palso').value=p?.also||'';$('pplace').value=p?placeName(p.place):'';
+  $('pname').value=p?.name||'';$('palso').value=p?.also||'';$('pplace').value=p?placeName(p.place):'';$('pfrom').value=p?.from||'09:00';$('pto').value=p?.to||'21:00';
   $('ftitle').textContent=p?`Edit ${p.name}`:'Add someone';$('save').textContent=p?'Save changes':'Add';$('cancel').hidden=!p;$('places').innerHTML='';pmsg('');
 }
 function manage(){
@@ -387,7 +434,7 @@ $('pform').onsubmit=e=>{e.preventDefault();
   const name=$('pname').value.trim();
   if(!name){pmsg('Enter a name first.');return $('pname').focus()}
   if(!picked){if($('places').children.length)return pmsg('Tap the right place in the list above.');if($('pplace').value.trim())return lookup();pmsg('Enter where they live.');return $('pplace').focus()}
-  const v={name,also:$('palso').value.trim(),place:picked};
+  const v={name,also:$('palso').value.trim(),place:picked,from:$('pfrom').value,to:$('pto').value};
   if(editing)Object.assign(editing,v);else people.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),...v});
   const was=editing;form();const ok=commit();
   pmsg(ok?`${name} ${was?'updated':'added'}.`:'Added, but this browser is blocking storage, so the list won’t be saved.');document.activeElement.blur();
@@ -401,11 +448,11 @@ $('manage').onclick=e=>{
     people=people.filter(x=>x!==p);if(editing===p)form();commit()}
 };
 document.querySelector('.units').onclick=e=>{const u=e.target.dataset.u;if(u){units=u;store.set('units',u);manage()}};
-$('add').onclick=$('add2').onclick=()=>{form();manage();msg('');$('people').showModal();$('people').scrollTo(0,0);if(!people.length)$('pname').focus()};
+$('add').onclick=$('add2').onclick=()=>{form();manage();msg('');removing=false;$('people').showModal();$('people').scrollTo(0,0);if(!people.length)$('pname').focus()};
 $('done').onclick=()=>$('people').close();
 $('people').onclose=()=>{drawHome();refresh()};
 /* ---------- start ---------- */
-{const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k))delete news[k]}
+{const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k.split('|')[0]))delete news[k]}
 history.replaceState(null,'');show();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('people').open)current?drawReport(current):refresh()});
 navigator.storage?.persist?.();
