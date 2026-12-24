@@ -289,14 +289,16 @@ async function drawReport(p,{when,speak,force}={}){
   if(force&&old)busy(true);
   else if(old)paint(old);
   else R.innerHTML=head(p,'s-none',`<p>${esc(placeName(p.place))}</p>${timeBlock(p)}<p class="sum" style="margin-top:14px" role="status">Getting the weather…</p>`)+`<div class="wrap"><section id="news"><h2>News near ${esc(p.place.name)}</h2><p class="soft">Loading headlines…</p></section><section id="fun"><h2>Things to do in ${esc(p.place.name)}</h2><p class="soft">Looking…</p></section>${foot}</div>`;
-  try{const w=await loadWx(p.place,force);if(!on())return;if(w!==old)paint(w);if(speak)say()}
+  let wxOk=false;
+  try{const w=await loadWx(p.place,force);if(!on())return;wxOk=true;if(w!==old)paint(w);if(speak)say()}
   catch{if(!on())return;
     if(old)paint(old,`Couldn’t update. This is from ${new Date(old.at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})}.`);
     else R.querySelector('.sum').innerHTML='Couldn’t get the weather. Check your connection. <button id="retry" style="text-decoration:underline;padding:8px 0;font-weight:650">Try again</button>';
     if(speak)say()}
   if(force)busy(true);
   const ok=await Promise.all([loadAlerts(p,on),loadNews(p,on,force),loadFun(p,on,force),loadAir(p,on,force)]);
-  if(force&&on()){busy(false);$('rstat').textContent=ok[1]&&ok[2]&&ok[3]?`Updated at ${clock(wall(myTz))}`:'Some things couldn’t update. Try again in a minute.'}
+  if(force&&on()){busy(false);const bad=ok[1].err||ok[2].err;
+    $('rstat').innerHTML=(wxOk?`Weather updated at ${clock(wall(myTz))}. `:'')+(bad?`<b>${why(bad).short}</b>`:ok[1].same&&ok[2].same?'No newer headlines available yet.':'News updated.')+(ok[3]?'':' Air quality couldn’t update.')}
 }
 function busy(b){const x=document.querySelector('[data-refresh]');if(!x)return;x.disabled=b;x.textContent=b?'Refreshing…':'Refresh'}
 const foot='<footer>Weather and air quality by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, with air data from CAMS. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
@@ -351,47 +353,91 @@ async function loadAir(p,on,force){
 }
 /* ---------- local news ----------
    Browsers can't read Google News directly, so rss2json.com converts the feed.
-   Only the town and state are sent. */
+   Only the town and state are sent. Its free plan re-reads each feed about once a day and
+   counts every different feed address, so addresses must stay the same from day to day. */
 const newsQuery=(p,span)=>`"${p.name}" ${p.cc==='US'?p.admin1||'':p.country||''} when:${span}`.replace(/\s+/g,' ');
-async function fetchNews(q,days,force){
-  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q,hl:'en-US',gl:'US',ceid:'US:en',...(force?{t:Math.floor(Date.now()/6e4)}:{})}); /* a new address each minute asks for a fresh copy instead of a saved one */
-  const d=await getJSON('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(feed));
-  if(d.status!=='ok')throw Error('news');
-  const max=days*864e5,seen=new Set();
-  return d.items.map(x=>{const t=new DOMParser().parseFromString(x.title||'','text/html').body.textContent,m=t.match(/^(.*) - (.+)$/s);
+const at=t=>{const d=new Date(t),s=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?s:s+' '+d.toLocaleDateString('en-US',{weekday:'long'})};
+let limits=store.get('limits',{});
+const limitOn=k=>[limits['*'],limits[k]].find(l=>l&&l.until>Date.now());
+function why(e){
+  if(e.until)return {limit:1,head:'News limit reached',text:`${e.kind==='feeds'?'The free news service won’t add another town right now':'The free news service isn’t taking more requests right now'}. Try again after ${at(e.until)}. Weather still updates as usual.`,short:`News limit reached. Try again after ${at(e.until)}.`};
+  if(!navigator.onLine)return {head:'You’re offline',text:'News will update when you’re connected again.',short:'You’re offline.'};
+  if(e.name==='AbortError')return {head:'News took too long to load',text:'The news service didn’t answer in time. This isn’t the usage limit. Try again in a minute.',short:'News took too long. Try again in a minute.'};
+  if(e.status)return {head:'The news service is having trouble',text:'This is a problem on their side, not the usage limit. Try again in a few minutes.',short:'The news service is having trouble. Try again in a few minutes.'};
+  return {head:'Couldn’t reach the news service',text:'This isn’t a confirmed usage limit. Check your signal, and any ad blocker or VPN.',short:'Couldn’t reach the news service.'};
+}
+/* one news request at a time, spaced out; the page being viewed goes first */
+const line=[];let working=false;
+function queue(job,low){return new Promise((ok,no)=>{line[low?'push':'unshift']({job,ok,no});work()})}
+async function work(){
+  if(working)return;working=true;
+  while(line.length){const x=line.shift();try{x.ok(await x.job())}catch(e){x.no(e)}await new Promise(r=>setTimeout(r,1200))}
+  working=false;
+}
+async function newsJSON(feed,k){
+  const stop=limitOn(k);if(stop)throw stop;
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
+  try{
+    const r=await fetch('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(feed),{signal:c.signal}),d=await r.json().catch(()=>({}));
+    if(r.status===429||/rate limit|very short period|today.s limit|available feeds|too many new feeds/i.test(d.message||'')){
+      const m=d.message||'',wait=+r.headers.get('Retry-After'),midnight=new Date().setUTCHours(24,0,0,0); /* daily counts reset at 00:00 UTC */
+      const feeds=/feeds/i.test(m),l={kind:feeds?'feeds':'requests',until:wait>0?Date.now()+wait*1000+5000:/daily|today/i.test(m)?midnight:Date.now()+(/per minute/i.test(m)?65e3:feeds?36e5:9e5)};
+      limits[feeds?k:'*']=l;store.set('limits',limits);throw l;
+    }
+    if(!r.ok||d.status!=='ok'||!Array.isArray(d.items))throw Object.assign(Error('news'),{status:r.status});
+    return d.items;
+  }finally{clearTimeout(t)}
+}
+async function fetchNews(q,hours,k,low){
+  const feed='https://news.google.com/rss/search?'+new URLSearchParams({q,hl:'en-US',gl:'US',ceid:'US:en'});
+  const items=await queue(()=>newsJSON(feed,k),low),seen=new Set();
+  return items.map(x=>{const t=new DOMParser().parseFromString(x.title||'','text/html').body.textContent,m=t.match(/^(.*) - (.+)$/s);
     return {t:m?m[1]:t,s:m?m[2]:'',u:x.link,d:Date.parse((x.pubDate||'').replace(' ','T')+'Z')}})
-    .filter(x=>/^https:\/\//.test(x.u)&&Date.now()-x.d<max&&!seen.has(x.t)&&seen.add(x.t)).sort((a,b)=>b.d-a.d).slice(0,8);
+    .filter(x=>/^https:\/\//.test(x.u)&&Date.now()-x.d<hours*36e5&&!seen.has(x.t)&&seen.add(x.t)).sort((a,b)=>b.d-a.d).slice(0,8);
+}
+/* most recent 5 AM on this phone: anything checked before it is due for the morning update */
+const five=()=>{const d=new Date();if(d.getHours()<5)d.setDate(d.getDate()-1);return d.setHours(5,0,0,0)};
+const loading={};
+async function getFeed(k,make,force,age){
+  const n=news[k];
+  if(!force&&n&&Date.now()-n.at<age&&n.at>=five())return n;
+  const stop=limitOn(k);if(stop)throw stop;
+  return loading[k]??=(async()=>{try{const r=await make();news[k]={at:Date.now(),...r};store.set('news',news);return news[k]}finally{delete loading[k]}})();
+}
+const getNews=(p,force,low)=>{const k=key(p);return getFeed(k,async()=>{
+  let items=await fetchNews(newsQuery(p,'1d'),48,k,low),week=false; /* the service's copy can be a day old, so allow two days */
+  if(!items.length){items=await fetchNews(newsQuery(p,'7d'),192,k,low);week=true}
+  return {items,week}},force,72e5)};
+const getFun=(p,force,low)=>{const k=key(p)+'|fun';return getFeed(k,async()=>({items:(await fetchNews(newsQuery(p,'14d')+' ("things to do" OR festival OR concert OR "grand opening" OR "now open")',360,k,low)).slice(0,6)}),force,216e5)};
+/* the first time the app is open after 5 AM, update everyone's news without being asked */
+let morningBusy=false,morningNext=0;
+async function morning(){
+  if(morningBusy||document.hidden||!navigator.onLine||Date.now()<morningNext)return;
+  morningBusy=true;
+  try{for(const [get,load,x] of [[getNews,loadNews,''],[getFun,loadFun,'|fun']])for(const p of [...people]){
+    const k=key(p.place)+x;
+    if(document.hidden||(news[k]?.at??0)>=five()||limitOn(k))continue;
+    try{await get(p.place,false,true);if(current&&key(current.place)===key(p.place)){const c=current;load(c,()=>current===c)}}
+    catch(e){if(!e.until){morningNext=Date.now()+6e5;return}}
+  }}finally{morningBusy=false}
 }
 const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));return m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+(m<2160?' day ago':' days ago')};
 const links=a=>`<ul class="news">${a.map(x=>`<li><a href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.t)}</b><span class="soft">${esc(x.s)}${x.s?' · ':''}${ago(x.d)}</span></a></li>`).join('')}</ul>`;
+const soft=t=>`<p class="soft" style="margin-bottom:12px">${t}</p>`;
+const notice=(e,n)=>{const w=why(e);return `<div class="alert" role="status" style="margin:0 0 14px"><b>${w.head}</b><p style="margin-top:4px">${w.text}${n?` The stories below were saved ${at(n.at)}.`:''}</p></div>`};
+async function section(p,on,force,id,k,get,title,draw,more){
+  const put=h=>{if(on()&&$(id))$(id).innerHTML=`<h2>${title}</h2>${h}${more}`},old=news[k],show=n=>soft(`Checked ${at(n.at)}`)+draw(n);
+  if(old)put(show(old));
+  try{const n=await get(p.place,force),sig=x=>x?.items.map(i=>i.u).join();put(show(n));return {same:sig(n)===sig(old)}}
+  catch(e){put(notice(e,old)+(old?draw(old):''));return {err:e}}
+}
 /* things to do: local coverage of events and openings from the past two weeks */
-async function loadFun(p,on,force){
-  const k=key(p.place)+'|fun',where=placeName(p.place),put=h=>{if(on()&&$('fun'))$('fun').innerHTML=`<h2>Things to do in ${esc(p.place.name)}</h2>${h}<a class="link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('upcoming events in '+where)}">See upcoming events in ${esc(p.place.name)}</a>`};
-  const draw=n=>n.items.length?`<p class="soft" style="margin-bottom:12px">Events and new places in recent local coverage. Check the date before you go.</p>${links(n.items)}`:'<p class="soft">Nothing found in recent local coverage.</p>';
-  if(news[k])put(draw(news[k]));
-  try{
-    let n=news[k];
-    if(!n||force||Date.now()-n.at>216e5){
-      n=news[k]={at:Date.now(),items:(await fetchNews(newsQuery(p.place,'14d')+' ("things to do" OR festival OR concert OR "grand opening" OR "now open")',14,force)).slice(0,6)};store.set('news',news);
-    }
-    put(draw(n));return true;
-  }catch{put(news[k]?'<p class="soft" style="margin-bottom:12px">Couldn’t update. These are saved from earlier.</p>'+draw(news[k]):'<p class="soft">Couldn’t load ideas right now.</p>')}
-}
-async function loadNews(p,on,force){
-  const k=key(p.place),more=`<a class="link" target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(newsQuery(p.place,'1d'))}">More on Google News</a>`;
-  const put=h=>{if(on()&&$('news'))$('news').innerHTML=`<h2>News near ${esc(p.place.name)}</h2>`+h+more};
-  const draw=n=>n.items.length?(n.week?'<p class="soft" style="margin-bottom:12px">Nothing in the last day, so here’s the past week.</p>':'')+links(n.items):'<p class="soft">No recent headlines found for this town.</p>';
-  if(news[k])put(draw(news[k]));
-  try{
-    let n=news[k];
-    if(!n||force||Date.now()-n.at>18e5){
-      let items=await fetchNews(newsQuery(p.place,'1d'),1,force),week=false;
-      if(!items.length){items=await fetchNews(newsQuery(p.place,'7d'),7,force);week=true}
-      n=news[k]={at:Date.now(),items,week};store.set('news',news);
-    }
-    put(draw(n));return true;
-  }catch{put(news[k]?'<p class="soft" style="margin-bottom:12px">Couldn’t update. These are saved from earlier.</p>'+draw(news[k]):'<p class="soft">Couldn’t load headlines right now.</p>')}
-}
+const loadFun=(p,on,force)=>section(p,on,force,'fun',key(p.place)+'|fun',getFun,`Things to do in ${esc(p.place.name)}`,
+  n=>n.items.length?soft('Events and new places in recent local coverage. Check the date before you go.')+links(n.items):'<p class="soft">Nothing found in recent local coverage.</p>',
+  `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('upcoming events in '+placeName(p.place))}">See upcoming events in ${esc(p.place.name)}</a>`);
+const loadNews=(p,on,force)=>section(p,on,force,'news',key(p.place),getNews,`News near ${esc(p.place.name)}`,
+  n=>n.items.length?(n.week?soft('Nothing in the last day, so here’s the past week.'):'')+links(n.items):'<p class="soft">No recent headlines found for this town.</p>',
+  `<a class="link" target="_blank" rel="noopener" href="https://news.google.com/search?q=${encodeURIComponent(newsQuery(p.place,'1d'))}">See the latest on Google News</a>`);
 /* ---------- asking ---------- */
 const norm=s=>' '+s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']s\b/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 function near(a,b){if(Math.abs(a.length-b.length)>1||a.length<4||b.length<4)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;const r=(x,y)=>x===y;
@@ -481,11 +527,12 @@ $('manage').onclick=e=>{
 document.querySelector('.units').onclick=e=>{const u=e.target.dataset.u;if(u){units=u;store.set('units',u);manage()}};
 $('add').onclick=$('add2').onclick=()=>{form();manage();msg('');removing=false;$('people').showModal();$('people').scrollTo(0,0);if(!people.length)$('pname').focus()};
 $('done').onclick=()=>$('people').close();
-$('people').onclose=()=>{drawHome();refresh()};
+$('people').onclose=()=>{drawHome();refresh();morning()};
 /* ---------- start ---------- */
 {const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k.split('|')[0]))delete news[k];for(const k in air)if(!live.has(k))delete air[k]}
 history.replaceState(null,'');show();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('people').open)current?drawReport(current):refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('people').open){current?drawReport(current):refresh();morning()}});
+addEventListener('online',morning);setInterval(morning,6e4);morning();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 </script>
