@@ -51,11 +51,7 @@ svg{display:block}
 .person span{font-size:15px}
 .person .t{font-size:36px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .person .lt{font-weight:700;font-size:17px}
-.call{display:flex;align-items:center;gap:7px}
-.call::before{content:'';width:9px;height:9px;border-radius:50%;border:2px solid currentColor;flex:none}
-.call.ok::before{background:currentColor}
 .ltime{margin-top:12px}.ltime b{font-size:24px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two label{font-weight:400;margin:0;color:var(--soft);font-size:15px}
 .empty{padding:40px 0;max-width:34ch}
 .empty h2{font-size:24px;line-height:1.2;margin-bottom:8px}
 .empty p{color:var(--soft);margin-bottom:20px}
@@ -153,8 +149,6 @@ label em{font-weight:400;font-style:normal;color:var(--soft)}
     <label for="palso">Also called <em>(optional, for asking)</em></label><input id="palso" maxlength="80" placeholder="Grandma, Susan">
     <label for="pplace">Where they live</label><input id="pplace" placeholder="City or ZIP code" enterkeyhint="search">
     <div id="places"></div>
-    <label id="chl">Good hours to call <em>(their local time)</em></label>
-    <div class="two" role="group" aria-labelledby="chl"><label>From<input type="time" id="pfrom" required></label><label>Until<input type="time" id="pto" required></label></div>
     <p id="pmsg" role="status"></p>
     <div class="acts"><button class="btn" id="save">Add</button><button type="button" class="btn quiet" id="cancel" hidden>Cancel</button></div>
   </form>
@@ -219,15 +213,9 @@ function offset(p){
   const d=Math.round((Date.parse(wall(tzOf(p))+'Z')-Date.parse(wall(myTz)+'Z'))/9e5)/4,a=Math.abs(d);
   return d?`${a} hour${a===1?'':'s'} ${d>0?'ahead of':'behind'} you`:'Same time as you';
 }
-function callInfo(p){
-  const from=p.from||'09:00',to=p.to||'21:00',n=wall(tzOf(p)).slice(11),ok=from===to||(from<to?n>=from&&n<to:n>=from||n<to),f=t=>clock('0000-00-00T'+t).replace(':00','');
-  return {ok,t:ok?'Good time to call':`Better to call after ${f(from)}`};
-}
-const callTag=p=>{const c=callInfo(p);return `<span class="call${c.ok?' ok':''}" data-call="${p.id}">${c.t}</span>`};
-const timeBlock=p=>tzOf(p)?`<p class="ltime"><b data-time="${p.id}">${timeText(p)}</b> there now<br>${offset(p)}</p>${callTag(p)}`:'';
+const timeBlock=p=>tzOf(p)?`<p class="ltime"><b data-time="${p.id}">${timeText(p)}</b> there now<br>${offset(p)}</p>`:'';
 function tick(){
-  document.querySelectorAll('[data-time],[data-call]').forEach(e=>{const p=people.find(x=>x.id===(e.dataset.time||e.dataset.call));if(!p)return;
-    if(e.dataset.time)e.textContent=timeText(p);else{const c=callInfo(p);e.textContent=c.t;e.classList.toggle('ok',c.ok)}});
+  document.querySelectorAll('[data-time]').forEach(e=>{const p=people.find(x=>x.id===e.dataset.time);if(p)e.textContent=timeText(p)});
 }
 setInterval(tick,5000);
 const clock=s=>{const h=+s.slice(11,13);return `${h%12||12}:${s.slice(14,16)} ${h<12?'AM':'PM'}`};
@@ -262,7 +250,7 @@ function drawHome(){
   const ios=/iPhone|iPad/.test(navigator.userAgent),inst=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   $('hint').textContent=ios&&!inst?'First, tap Share, then Add to Home Screen, and open the app from there. People you add in Safari won’t carry over.':'Add a person and where they live, and their weather and local news will show up here.';
   $('list').innerHTML=people.map(p=>{const w=wx[key(p.place)+units],old=w&&Date.now()-w.at>36e5;
-    return `<li><button class="person sky ${sky(w)}" data-id="${p.id}"><span><b>${esc(p.name)}</b>${esc(placeName(p.place))}<br>${tzOf(p)?`<span class="lt" data-time="${p.id}">${timeText(p)}</span> · `:''}${w?(old?'not updated yet':cond(w.d.current.weather_code)[0]):p.err?'Couldn’t load weather':'Loading…'}${tzOf(p)?callTag(p):''}</span>${w?icon(w.d.current.weather_code,w.d.current.is_day,34):'<i></i>'}<span class="t">${w?deg(w.d.current.temperature_2m):''}</span></button>${removing?`<button class="rm" data-rm="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>`:''}</li>`}).join('');
+    return `<li><button class="person sky ${sky(w)}" data-id="${p.id}"><span><b>${esc(p.name)}</b>${esc(placeName(p.place))}<br>${tzOf(p)?`<span class="lt" data-time="${p.id}">${timeText(p)}</span> · `:''}${w?(old?'not updated yet':cond(w.d.current.weather_code)[0]):p.err?'Couldn’t load weather':'Loading…'}</span>${w?icon(w.d.current.weather_code,w.d.current.is_day,34):'<i></i>'}<span class="t">${w?deg(w.d.current.temperature_2m):''}</span></button>${removing?`<button class="rm" data-rm="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>`:''}</li>`}).join('');
 }
 function refresh(){people.forEach(p=>loadWx(p.place).then(()=>{delete p.err},()=>{p.err=1}).then(()=>{if(!current)drawHome()}))}
 $('edit').onclick=()=>{removing=!removing;drawHome()};
@@ -464,7 +452,7 @@ async function lookup(){
 }
 function form(p){
   editing=p||null;picked=p?.place||null;gs++;clearTimeout(gt);
-  $('pname').value=p?.name||'';$('palso').value=p?.also||'';$('pplace').value=p?placeName(p.place):'';$('pfrom').value=p?.from||'09:00';$('pto').value=p?.to||'21:00';
+  $('pname').value=p?.name||'';$('palso').value=p?.also||'';$('pplace').value=p?placeName(p.place):'';
   $('ftitle').textContent=p?`Edit ${p.name}`:'Add someone';$('save').textContent=p?'Save changes':'Add';$('cancel').hidden=!p;$('places').innerHTML='';pmsg('');
 }
 function manage(){
@@ -477,7 +465,7 @@ $('pform').onsubmit=e=>{e.preventDefault();
   const name=$('pname').value.trim();
   if(!name){pmsg('Enter a name first.');return $('pname').focus()}
   if(!picked){if($('places').children.length)return pmsg('Tap the right place in the list above.');if($('pplace').value.trim())return lookup();pmsg('Enter where they live.');return $('pplace').focus()}
-  const v={name,also:$('palso').value.trim(),place:picked,from:$('pfrom').value,to:$('pto').value};
+  const v={name,also:$('palso').value.trim(),place:picked};
   if(editing)Object.assign(editing,v);else people.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),...v});
   const was=editing;form();const ok=commit();
   pmsg(ok?`${name} ${was?'updated':'added'}.`:'Added, but this browser is blocking storage, so the list won’t be saved.');document.activeElement.blur();
