@@ -94,6 +94,9 @@ section h2{font-size:20px;margin-bottom:12px}
 dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0}
 dt{color:var(--soft);font-size:14px}
 dd{margin:0;font-size:19px;font-weight:650}
+.aqi{display:flex;align-items:baseline;gap:10px}.aqi b{font-size:40px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.aqi strong{font-size:19px}
+.scale{display:flex;gap:3px;margin:22px 0 12px;position:relative}.scale i{flex:1;height:8px;border-radius:4px}
+.scale::after{content:'';position:absolute;left:var(--x);top:-10px;transform:translateX(-50%);border:6px solid transparent;border-top:8px solid var(--ink);border-bottom:0}
 .news{list-style:none;margin:0;padding:0}
 .news a{display:block;padding:12px 0;color:inherit;text-decoration:none;border-top:1px solid var(--line)}
 .news li:first-child a{border:0;padding-top:0}
@@ -166,7 +169,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('fw.'+k))??d}catch{return d}},
   set(k,v){try{localStorage.setItem('fw.'+k,JSON.stringify(v));return true}catch{return false}}};
-let people=store.get('people',[]),units=store.get('units','f'),wx=store.get('wx',{}),news=store.get('news',{});
+let people=store.get('people',[]),units=store.get('units','f'),wx=store.get('wx',{}),news=store.get('news',{}),air=store.get('air',{});
 let removing=false,current=null,editing=null,picked=null;
 const placeName=p=>[p.name,p.cc==='US'?p.admin1:p.country].filter(Boolean).join(', ');
 async function getJSON(url,ms=12000){
@@ -287,6 +290,7 @@ async function drawReport(p,{when,speak,force}={}){
     `<div class="wrap"><div id="alerts" role="status">${alerts}</div>
     <section><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Hourly forecast">${h.time.slice(a,a+24).map((t,x)=>`<div><small>${x?hr(t):'Now'}</small>${icon(h.weather_code[a+x],h.is_day[a+x])}<b>${deg(h.temperature_2m[a+x])}</b><small>${h.precipitation_probability[a+x]??0}%</small></div>`).join('')}</div><p class="soft" style="margin-top:8px">Percentages are the chance of rain or snow.</p></section>
     <section><h2>This week</h2>${y.time.slice(i).map((d,x)=>{x+=i;const l=y.temperature_2m_min[x],m=y.temperature_2m_max[x];return `<div class="day"><b>${x===i?'Today':dayName(d)}</b>${icon(y.weather_code[x],1,26)}<span class="soft">${y.precipitation_probability_max[x]??0}%</span><span class="r soft">${deg(l)}</span><span class="track"><i style="left:${(l-lo)/sp*100}%;right:${(hi-m)/sp*100}%"></i></span><b class="r">${deg(m)}</b></div>`}).join('')}</section>
+    <section id="air"><h2>Air quality</h2><p class="soft">Loading air quality…</p></section>
     <section><h2>Details</h2><dl>
       <div><dt>Wind</dt><dd>${Math.round(c.wind_speed_10m)} ${ws}</dd></div><div><dt>Gusts</dt><dd>${Math.round(c.wind_gusts_10m)} ${ws}</dd></div>
       <div><dt>Humidity</dt><dd>${c.relative_humidity_2m}%</dd></div><div><dt>Peak UV today</dt><dd>${uv==null?'–':`${Math.round(uv)} · ${uv<3?'Low':uv<6?'Moderate':uv<8?'High':uv<11?'Very high':'Extreme'}`}</dd></div>
@@ -303,11 +307,11 @@ async function drawReport(p,{when,speak,force}={}){
     else R.querySelector('.sum').innerHTML='Couldn’t get the weather. Check your connection. <button id="retry" style="text-decoration:underline;padding:8px 0;font-weight:650">Try again</button>';
     if(speak)say()}
   if(force)busy(true);
-  const ok=await Promise.all([loadAlerts(p,on),loadNews(p,on,force),loadFun(p,on,force)]);
-  if(force&&on()){busy(false);$('rstat').textContent=ok[1]&&ok[2]?`Updated at ${clock(wall(myTz))}`:'Some things couldn’t update. Try again in a minute.'}
+  const ok=await Promise.all([loadAlerts(p,on),loadNews(p,on,force),loadFun(p,on,force),loadAir(p,on,force)]);
+  if(force&&on()){busy(false);$('rstat').textContent=ok[1]&&ok[2]&&ok[3]?`Updated at ${clock(wall(myTz))}`:'Some things couldn’t update. Try again in a minute.'}
 }
 function busy(b){const x=document.querySelector('[data-refresh]');if(!x)return;x.disabled=b;x.textContent=b?'Refreshing…':'Refresh'}
-const foot='<footer>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
+const foot='<footer>Weather and air quality by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, with air data from CAMS. US alerts by the National Weather Service. Headlines from Google News, through rss2json.</footer>';
 const head=(p,s,inner)=>`<div class="hero sky ${s}"><div class="wrap"><div class="bar"><button data-back><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.500 4 6.500 10l6 6"/></svg>Family</button><span style="display:flex">${'speechSynthesis' in window?'<button data-say>Read aloud</button>':''}<button data-refresh>Refresh</button></span></div><p id="rstat" role="status" style="font-size:15px;text-align:right"></p><h1>${esc(p.name)}</h1>${inner}</div></div>`;
 $('report').onclick=e=>{
   if(e.target.closest('[data-back]'))history.back();
@@ -328,6 +332,34 @@ async function loadAlerts(p,on){
     const b=box();if(b)b.innerHTML=(d.features||[]).map(({properties:a})=>{const end=a.ends||a.expires;
       return `<details class="alert"><summary>${esc(a.event)}${end?` until ${new Date(end).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit',timeZone:wx[key(p.place)+units]?.d.timezone,timeZoneName:'short'})}`:''}</summary><p>${esc(a.description)}</p>${a.instruction?`<p>${esc(a.instruction)}</p>`:''}</details>`}).join('');
   }catch{const b=box();if(b)b.innerHTML='<p class="soft" style="margin-top:14px">Couldn’t check for severe weather alerts.</p>'}
+}
+/* ---------- air quality (US index) ---------- */
+const AQ=[[50,'Good','#3fa34d','Fine for everyone to be outside.'],[100,'Moderate','#e3b505','Fine for most people. Anyone unusually sensitive to pollution may want to take it easier.'],
+[150,'Unhealthy for sensitive groups','#ee7d1f','Older adults, children, and people with asthma, heart or lung disease should cut back on long or hard activity outside.'],
+[200,'Unhealthy','#d8382f','Everyone should cut back on long or hard activity outside. Sensitive groups should avoid it.'],
+[300,'Very unhealthy','#8f3f97','Everyone should avoid hard activity outside. Sensitive groups should stay in.'],[Infinity,'Hazardous','#7e0023','Everyone should stay indoors and avoid activity outside.']];
+const aq=n=>AQ.findIndex(a=>n<=a[0]);
+const POL={us_aqi_pm2_5:'fine particles, such as smoke',us_aqi_pm10:'dust and coarse particles',us_aqi_ozone:'ozone',us_aqi_nitrogen_dioxide:'nitrogen dioxide',us_aqi_sulphur_dioxide:'sulfur dioxide',us_aqi_carbon_monoxide:'carbon monoxide'};
+async function loadAir(p,on,force){
+  const k=key(p.place),put=h=>{if(on()&&$('air'))$('air').innerHTML='<h2>Air quality</h2>'+h};
+  const draw=({d})=>{
+    const n=Math.round(d.current.us_aqi),i=aq(n),lo=i?AQ[i-1][0]:0,hi=i===5?500:AQ[i][0],x=(i+Math.min(1,(n-lo)/(hi-lo)))/6*100;
+    const main=Object.keys(POL).filter(v=>d.current[v]!=null).sort((a,b)=>d.current[b]-d.current[a])[0];
+    const now=wall(d.timezone).slice(0,13),a=d.hourly.time.findIndex(t=>t>=now),next=a<0?[]:d.hourly.us_aqi.slice(a,a+24),m=Math.round(Math.max(...next.filter(v=>v!=null),-1)),at=next.findIndex(v=>v!=null&&Math.round(v)===m);
+    return `<p class="aqi"><b>${n}</b><strong>${AQ[i][1]}</strong></p><div class="scale" style="--x:${x.toFixed(1)}%" aria-hidden="true">${AQ.map(c=>`<i style="background:${c[2]}"></i>`).join('')}</div><p>${AQ[i][3]}</p>`+
+      (m>n&&aq(m)>i?`<p style="margin-top:8px"><b>Expected to reach ${m} (${AQ[aq(m)][1].toLowerCase()}) around ${hr(d.hourly.time[a+at])}.</b></p>`:'')+
+      `<p class="soft" style="margin-top:8px">${main&&i?`Main cause: ${POL[main]}. `:''}US scale, 0 to 500. An estimate for the wider area, so nearby smoke or traffic may differ.</p>`;
+  };
+  const good=air[k]&&Date.now()-air[k].at<216e5;
+  if(good)put(draw(air[k]));
+  try{
+    if(force||!air[k]||Date.now()-air[k].at>18e5){
+      const d=await getJSON('https://air-quality-api.open-meteo.com/v1/air-quality?'+new URLSearchParams({latitude:p.place.lat,longitude:p.place.lon,timezone:'auto',forecast_days:2,current:['us_aqi',...Object.keys(POL)].join(),hourly:'us_aqi'}));
+      if(d.current?.us_aqi==null)throw Error('no data');
+      air[k]={at:Date.now(),d};store.set('air',air);
+    }
+    put(draw(air[k]));return true;
+  }catch{put(good?draw(air[k])+'<p class="soft" style="margin-top:8px">Couldn’t update. This is from a few hours ago or less.</p>':'<p class="soft">Couldn’t load air quality right now.</p>')}
 }
 /* ---------- local news ----------
    Browsers can't read Google News directly, so rss2json.com converts the feed.
@@ -463,7 +495,7 @@ $('add').onclick=$('add2').onclick=()=>{form();manage();msg('');removing=false;$
 $('done').onclick=()=>$('people').close();
 $('people').onclose=()=>{drawHome();refresh()};
 /* ---------- start ---------- */
-{const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k.split('|')[0]))delete news[k]}
+{const live=new Set(people.map(p=>key(p.place)));for(const k in wx)if(!live.has(k.slice(0,-1)))delete wx[k];for(const k in news)if(!live.has(k.split('|')[0]))delete news[k];for(const k in air)if(!live.has(k))delete air[k]}
 history.replaceState(null,'');show();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('people').open)current?drawReport(current):refresh()});
 navigator.storage?.persist?.();
